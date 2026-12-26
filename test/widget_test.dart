@@ -134,6 +134,13 @@ class InMemoryDataRepository implements DataRepository {
   }
 
   @override
+  Future<int> clearAllAttendance() async {
+    final count = _attendance.length;
+    _attendance.clear();
+    return count;
+  }
+
+  @override
   Future<FeePayment> getOrCreateMonthlyFee({
     required Student student,
     required String monthKey,

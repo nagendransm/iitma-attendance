@@ -42,6 +42,7 @@ abstract class DataRepository {
     required String dateKey,
     String? branch,
   });
+  Future<int> clearAllAttendance();
 
   Future<FeePayment> getOrCreateMonthlyFee({
     required Student student,
@@ -215,6 +216,25 @@ class FirestoreRepository implements DataRepository {
     return snap.docs
         .map((d) => AttendanceRecord.fromMap(d.id, d.data()))
         .toList();
+  }
+
+  @override
+  Future<int> clearAllAttendance() async {
+    final snap = await _attendance.get();
+    var count = 0;
+    WriteBatch batch = _db.batch();
+    for (final doc in snap.docs) {
+      batch.delete(doc.reference);
+      count++;
+      if (count % 400 == 0) {
+        await batch.commit();
+        batch = _db.batch();
+      }
+    }
+    if (count % 400 != 0) {
+      await batch.commit();
+    }
+    return count;
   }
 
   @override
