@@ -1,0 +1,266 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: admins
+    // Document ID: {uid} (Firebase Auth UID)
+    // Fields:
+    //   - adminId: string (required, 1..64 chars) - Admin identifier
+    //   - name: string (required, 1..100 chars) - Display name
+    //   - email: string (required, valid email, <= 254 chars) - Admin email
+    //   - branches: list of strings (optional, <= 10 items) - Assigned branches
+    //
+    // Collection: students
+    // Document ID: {docId} (e.g., <Branch>_<studentId>)
+    // Fields:
+    //   - studentId: string (required, 1..64 chars) - Unique student ID
+    //   - name: string (required, 1..100 chars) - Student full name
+    //   - mobile: string (required, 0..20 chars) - Normalized mobile digits
+    //   - branch: string (required, 'Early Steps' | 'BHS') - Branch name
+    //   - passwordHash: string (required, 0..128 chars) - SHA-256 hex or empty
+    //   - monthlyFeeAmount: number (required, >= 0 && <= 1000000) - Monthly fee
+    //   - active: bool (required) - Whether student is active
+    //   - createdAt: timestamp (optional on partial update, timestamp if present)
+    //
+    // Collection: attendance
+    // Document ID: {recordId} (deterministic: <studentDocId>_<YYYY-MM-DD>)
+    // Fields:
+    //   - studentDocId: string (required, 1..128 chars)
+    //   - studentId: string (required, 1..64 chars)
+    //   - studentName: string (required, 1..100 chars)
+    //   - branch: string (required, 'Early Steps' | 'BHS')
+    //   - date: string (required, YYYY-MM-DD)
+    //   - monthKey: string (required, YYYY-MM)
+    //   - status: string (required, 'Present' | 'Absent')
+    //   - markedAt: timestamp (required)
+    //   - markedBy: string (required, 'student' | 'admin')
+    //
+    // Collection: feePayments
+    // Document ID: {paymentId} (deterministic: <studentDocId>_<YYYY-MM>)
+    // Fields:
+    //   - studentDocId: string (required, 1..128 chars)
+    //   - studentId: string (required, 1..64 chars)
+    //   - studentName: string (required, 1..100 chars)
+    //   - branch: string (required, 'Early Steps' | 'BHS')
+    //   - monthKey: string (required, YYYY-MM)
+    //   - amount: number (required, > 0 && <= 1000000)
+    //   - status: string (required, 'Pending' | 'Submitted' | 'Paid' | 'Overdue')
+    //   - upiRef: string or null (required key, <= 100 chars if string)
+    //   - submittedAt: timestamp or null (required key)
+    //   - verifiedAt: timestamp or null (required key)
+    //   - verifiedBy: string or null (required key, <= 64 chars if string)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNullableString(val, minLen, maxLen) {
+      return val == null || isValidString(val, minLen, maxLen);
+    }
+
+    function isValidNullableTimestamp(val) {
+      return val == null || val is timestamp;
+    }
+
+    function isValidBranch(branch) {
+      return branch in ['Early Steps', 'BHS'];
+    }
+
+    function isValidDateKey(dateStr) {
+      return dateStr is string && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidMonthKey(monthStr) {
+      return monthStr is string && monthStr.matches('^\\d{4}-\\d{2}$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidStudent(data) {
+      let allowed = [
+        'studentId', 'name', 'mobile', 'branch',
+        'passwordHash', 'monthlyFeeAmount', 'active', 'createdAt'
+      ];
+      let required = [
+        'studentId', 'name', 'mobile', 'branch',
+        'passwordHash', 'monthlyFeeAmount', 'active'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        isValidString(data.studentId, 1, 64) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.mobile, 0, 20) &&
+        isValidBranch(data.branch) &&
+        isValidString(data.passwordHash, 0, 128) &&
+        (data.monthlyFeeAmount is int || data.monthlyFeeAmount is float) &&
+        data.monthlyFeeAmount >= 0 &&
+        data.monthlyFeeAmount <= 1000000 &&
+        data.active is bool &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidAttendance(data, recordId) {
+      let allowed = [
+        'studentDocId', 'studentId', 'studentName', 'branch',
+        'date', 'monthKey', 'status', 'markedAt', 'markedBy'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        isValidString(data.studentDocId, 1, 128) &&
+        isValidString(data.studentId, 1, 64) &&
+        isValidString(data.studentName, 1, 100) &&
+        isValidBranch(data.branch) &&
+        isValidDateKey(data.date) &&
+        isValidMonthKey(data.monthKey) &&
+        data.status in ['Present', 'Absent'] &&
+        data.markedAt is timestamp &&
+        data.markedBy in ['student', 'admin'] &&
+        recordId == data.studentDocId + '_' + data.date;
+    }
+
+    function isValidFeePayment(data, paymentId) {
+      let allowed = [
+        'studentDocId', 'studentId', 'studentName', 'branch',
+        'monthKey', 'amount', 'status', 'upiRef',
+        'submittedAt', 'verifiedAt', 'verifiedBy'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        isValidString(data.studentDocId, 1, 128) &&
+        isValidString(data.studentId, 1, 64) &&
+        isValidString(data.studentName, 1, 100) &&
+        isValidBranch(data.branch) &&
+        isValidMonthKey(data.monthKey) &&
+        (data.amount is int || data.amount is float) &&
+        data.amount > 0 &&
+        data.amount <= 1000000 &&
+        data.status in ['Pending', 'Submitted', 'Paid', 'Overdue'] &&
+        isValidNullableString(data.upiRef, 0, 100) &&
+        isValidNullableTimestamp(data.submittedAt) &&
+        isValidNullableTimestamp(data.verifiedAt) &&
+        isValidNullableString(data.verifiedBy, 0, 64) &&
+        paymentId == data.studentDocId + '_' + data.monthKey;
+    }
+
+    function isValidStudentFeeSubmission(data) {
+      return data.status == 'Submitted' &&
+        isValidString(data.upiRef, 1, 100) &&
+        data.submittedAt is timestamp &&
+        data.verifiedAt == null &&
+        data.verifiedBy == null;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Admin profiles: only the authenticated admin can read their own profile.
+    // Client writes are denied to prevent self-promotion; manage via Admin SDK / Console.
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Students: signed-in users (including anonymous student sessions) can read
+    // to look up student profiles by mobile or studentId; only admins can write.
+    match /students/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidStudent(request.resource.data);
+      allow update: if isAdmin() && isValidStudent(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Attendance: deterministic <studentDocId>_<YYYY-MM-DD> IDs.
+    // Signed-in clients can read and students can create a single 'Present' record
+    // if one does not already exist; only admins can update or delete.
+    match /attendance/{recordId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidAttendance(request.resource.data, recordId) &&
+        (
+          isAdmin() ||
+          (
+            !exists(/databases/$(database)/documents/attendance/$(recordId)) &&
+            request.resource.data.markedBy == 'student' &&
+            request.resource.data.status == 'Present'
+          )
+        );
+      allow update: if isAdmin() && isValidAttendance(request.resource.data, recordId);
+      allow delete: if isAdmin();
+    }
+
+    // Fee Payments: deterministic <studentDocId>_<YYYY-MM> IDs.
+    // Admins can read/write all records (including marking 'Paid').
+    // Signed-in students can read and can create/update ONLY to submit a UPI ref
+    // with status == 'Submitted', provided an already 'Paid' record is not overwritten.
+    match /feePayments/{paymentId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidFeePayment(request.resource.data, paymentId) &&
+        (isAdmin() || isValidStudentFeeSubmission(request.resource.data));
+      allow update: if isAuthenticated() &&
+        isValidFeePayment(request.resource.data, paymentId) &&
+        (
+          isAdmin() ||
+          (
+            resource.data.status != 'Paid' &&
+            areImmutableFieldsUnchanged(['studentDocId', 'studentId', 'monthKey']) &&
+            isValidStudentFeeSubmission(request.resource.data)
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all other collections and documents.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
