@@ -92,54 +92,6 @@ class _MonthlyResultsTabState extends State<MonthlyResultsTab> {
     await _loadReport();
   }
 
-  Future<void> _confirmResetAllAttendance() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reset All Attendance?'),
-        content: const Text(
-          'This will permanently delete all previous attendance records across all branches and months.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete All'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _loading = true);
-    final repo = context.read<DataRepository>();
-    final sync = context.read<SheetSyncService>();
-    final deleted = await repo.clearAllAttendance();
-    var sheetReset = false;
-    try {
-      sheetReset = await sync.resetAttendanceInSheet();
-    } catch (_) {
-      sheetReset = false;
-    }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          sheetReset
-              ? 'Cleared $deleted attendance records in App & Google Sheet.'
-              : 'Cleared $deleted attendance records in App (Sheet reset failed).',
-        ),
-      ),
-    );
-    await _loadReport();
-  }
-
   @override
   Widget build(BuildContext context) {
     final monthLabel = DateFormat('MMMM yyyy').format(_selectedMonth);
@@ -171,11 +123,6 @@ class _MonthlyResultsTabState extends State<MonthlyResultsTab> {
                 tooltip: 'Refresh from Google Sheet',
                 onPressed: _loading ? null : _refreshFromSheet,
                 icon: const Icon(Icons.refresh),
-              ),
-              IconButton(
-                tooltip: 'Reset All Attendance',
-                onPressed: _loading ? null : _confirmResetAllAttendance,
-                icon: const Icon(Icons.delete_sweep_outlined),
               ),
             ],
           ),
