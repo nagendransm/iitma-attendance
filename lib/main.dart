@@ -17,6 +17,7 @@ Future<void> main() async {
   final sheetSyncService = SheetSyncService(repository: repository);
   final authService = AuthService(
     repository: repository,
+    sheetSyncService: sheetSyncService,
     firebaseAuth: FirebaseAuth.instance,
   );
 

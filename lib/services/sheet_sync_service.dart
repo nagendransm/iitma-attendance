@@ -108,14 +108,27 @@ class SheetSyncService {
       final monthKey =
           AttendanceRecord.formatMonthKey(forDate ?? DateTime.now());
 
+      final sheetDocIds = <String>{};
       for (final row in parsed.rows) {
         final saved = await _repo.upsertStudent(row.student);
+        sheetDocIds.add(saved.docId);
         await _repo.updateFeeStatusByAdmin(
           student: saved,
           monthKey: monthKey,
           status: row.initialFeeStatus,
           adminId: adminId,
         );
+      }
+
+      // Deactivate students that were removed from the Google Sheet
+      // (only when the sheet returned at least 1 valid student row).
+      if (sheetDocIds.isNotEmpty) {
+        final existing = await _repo.getStudents();
+        for (final student in existing) {
+          if (!sheetDocIds.contains(student.docId)) {
+            await _repo.deleteStudent(student.docId);
+          }
+        }
       }
 
       return SheetSyncResult(
@@ -179,5 +192,85 @@ class SheetSyncService {
       }),
     );
     return res.statusCode >= 200 && res.statusCode < 400;
+  }
+
+  /// Fetches the live fee status & amount for a single student from Google Sheet
+  /// (read-only) so the Student Dashboard always reflects sheet updates.
+  Future<FeePayment?> fetchStudentFeeFromSheet({
+    required Student student,
+    required String monthKey,
+  }) async {
+    try {
+      final response = await _client.get(
+        exportCsvUri,
+        headers: const {'Cache-Control': 'no-cache'},
+      );
+      if (response.statusCode != 200) return null;
+      final body = response.body;
+      if (body.trimLeft().startsWith('<!DOCTYPE html') ||
+          body.trimLeft().startsWith('<html')) {
+        return null;
+      }
+
+      final parsed = CsvImportService.parseStudentsCsv(
+        body,
+        defaultBranch: student.branch,
+      );
+      for (final row in parsed.rows) {
+        if (row.student.studentId == student.studentId &&
+            row.student.branch == student.branch) {
+          return FeePayment(
+            docId: FeePayment.buildDocId(student.docId, monthKey),
+            studentDocId: student.docId,
+            studentId: student.studentId,
+            studentName: student.name,
+            branch: student.branch,
+            monthKey: monthKey,
+            amount: row.student.monthlyFeeAmount,
+            status: row.initialFeeStatus,
+          );
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Looks up students directly from the live Google Sheet by 10-digit mobile
+  /// number or Student ID. Returns `null` if the sheet is unreachable.
+  Future<List<Student>?> findStudentsInSheet(String identifier) async {
+    final trimmed = identifier.trim();
+    if (trimmed.isEmpty) return [];
+
+    try {
+      final response = await _client.get(
+        exportCsvUri,
+        headers: const {'Cache-Control': 'no-cache'},
+      );
+      if (response.statusCode != 200) return null;
+      final body = response.body;
+      if (body.trimLeft().startsWith('<!DOCTYPE html') ||
+          body.trimLeft().startsWith('<html')) {
+        return null;
+      }
+
+      final parsed = CsvImportService.parseStudentsCsv(body);
+      final normalizedDigits = Student.normalizeMobile(trimmed);
+      if (normalizedDigits.length == 10) {
+        final byMobile = parsed.rows
+            .map((r) => r.student)
+            .where((s) => s.mobile == normalizedDigits)
+            .toList();
+        if (byMobile.isNotEmpty) return byMobile;
+      }
+
+      return parsed.rows
+          .map((r) => r.student)
+          .where((s) => s.studentId == trimmed)
+          .toList();
+    } catch (_) {
+      return null;
+    }
   }
 }

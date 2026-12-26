@@ -42,6 +42,12 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   Future<void> _loadData() async {
     setState(() => _loading = true);
     final repo = context.read<DataRepository>();
+    SheetSyncService? syncService;
+    try {
+      syncService = context.read<SheetSyncService>();
+    } catch (_) {
+      syncService = null;
+    }
     final now = DateTime.now();
     final currentMonthKey = AttendanceRecord.formatMonthKey(now);
     final selectedMonthKey = DateFormat('yyyy-MM').format(_selectedMonth);
@@ -49,10 +55,19 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     try {
       final todayRec =
           await repo.getAttendanceForDate(widget.student.docId, now);
-      final fee = await repo.getOrCreateMonthlyFee(
+      var fee = await repo.getOrCreateMonthlyFee(
         student: widget.student,
         monthKey: currentMonthKey,
       );
+      if (syncService != null) {
+        final sheetFee = await syncService.fetchStudentFeeFromSheet(
+          student: widget.student,
+          monthKey: currentMonthKey,
+        );
+        if (sheetFee != null) {
+          fee = sheetFee;
+        }
+      }
       final allMonthRecs = await repo.getMonthlyAttendance(
         monthKey: selectedMonthKey,
         branch: widget.student.branch,
@@ -272,6 +287,137 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     _loadData();
   }
 
+  Future<void> _changePasswordDialog() async {
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? localError;
+
+    final newPassword = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Change Password'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.student.passwordHash.isNotEmpty) ...[
+                  TextField(
+                    controller: currentCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Current Password',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: newCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New Password',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm New Password',
+                  ),
+                ),
+                if (localError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    localError!,
+                    style: TextStyle(
+                      color: Theme.of(ctx).colorScheme.error,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (widget.student.passwordHash.isNotEmpty &&
+                    !widget.student.verifyPassword(currentCtrl.text)) {
+                  setLocal(() => localError = 'Current password is incorrect.');
+                  return;
+                }
+                final next = newCtrl.text.trim();
+                if (next.length < 4) {
+                  setLocal(
+                    () => localError = 'Password must be at least 4 characters.',
+                  );
+                  return;
+                }
+                if (next != confirmCtrl.text.trim()) {
+                  setLocal(() => localError = 'Passwords do not match.');
+                  return;
+                }
+                Navigator.pop(ctx, next);
+              },
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (newPassword == null || !mounted) return;
+
+    final repo = context.read<DataRepository>();
+    SheetSyncService? syncService;
+    try {
+      syncService = context.read<SheetSyncService>();
+    } catch (_) {
+      syncService = null;
+    }
+
+    final updated = widget.student.copyWith(
+      passwordHash: Student.hashPassword(newPassword),
+    );
+
+    var pushed = false;
+    if (syncService != null) {
+      try {
+        pushed = await syncService.pushStudentToSheet(
+          student: updated,
+          feeStatus: _currentFee?.status ?? FeeStatus.pending,
+          plainPassword: newPassword,
+        );
+      } catch (_) {
+        pushed = false;
+      }
+    }
+
+    try {
+      await repo.upsertStudent(updated);
+    } catch (_) {
+      // Student client may not have Firestore write permission on students;
+      // Google Sheet update still takes effect immediately for login.
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          pushed
+              ? 'Password updated successfully.'
+              : 'Could not reach Google Sheet to update password.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -308,6 +454,11 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Change Password',
+            icon: const Icon(Icons.lock_reset),
+            onPressed: _changePasswordDialog,
+          ),
           IconButton(
             tooltip: 'About Us',
             icon: const Icon(Icons.info_outline),

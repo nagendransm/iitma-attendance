@@ -58,8 +58,24 @@ class CsvImportService {
     final nameIdx = colIndex(['student name', 'name'], 1);
     final mobileIdx = colIndex(['mobile', 'phone', 'mobile number'], 2);
     final branchIdx = colIndex(['branch'], 3);
-    final feesIdx = colIndex(['fees', 'fee', 'fee status'], 4);
     final passIdx = colIndex(['password', 'pass'], 5);
+
+    // The sheet can have both a Fee Status column ("Paid"/"Unpaid") and a
+    // Fee Amount column ("1200") named "Fees". Collect all matching indices.
+    final feeColIndices = <int>[];
+    for (var idx = 0; idx < headerRow.length; idx++) {
+      final h = headerRow[idx];
+      if (h == 'fees' ||
+          h == 'fee' ||
+          h == 'fee status' ||
+          h == 'fee amount' ||
+          h == 'amount') {
+        feeColIndices.add(idx);
+      }
+    }
+    if (feeColIndices.isEmpty) {
+      feeColIndices.add(4);
+    }
 
     for (var i = 1; i < parsed.length; i++) {
       final row = parsed[i];
@@ -95,7 +111,19 @@ class CsvImportService {
           ? rawBranch
           : defaultBranch;
 
-      final feeStatus = FeePayment.parseStatus(cell(feesIdx));
+      var feeStatus = FeeStatus.pending;
+      var feeAmount = AppConfig.defaultMonthlyFee;
+      for (final fIdx in feeColIndices) {
+        final rawFee = cell(fIdx);
+        if (rawFee.isEmpty) continue;
+        final numeric = double.tryParse(rawFee);
+        if (numeric != null && numeric > 0) {
+          feeAmount = numeric;
+        } else {
+          feeStatus = FeePayment.parseStatus(rawFee);
+        }
+      }
+
       final rawPass = cell(passIdx);
       final passwordHash =
           rawPass.isEmpty ? '' : Student.hashPassword(rawPass);
@@ -110,7 +138,7 @@ class CsvImportService {
             mobile: mobile,
             branch: branch,
             passwordHash: passwordHash,
-            monthlyFeeAmount: AppConfig.defaultMonthlyFee,
+            monthlyFeeAmount: feeAmount,
             active: true,
           ),
           initialFeeStatus: feeStatus,

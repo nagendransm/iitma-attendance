@@ -322,16 +322,18 @@ void main() {
   test('CSV importer parses Google Sheet format and flags duplicates & blanks',
       () {
     const sampleCsv = '''
-Student ID,Student Name,Mobile,Branch,Fees ,Password
-43204,Iniya.C,,Early Steps,Unpaid,mani123
-13981,Dhanyaa.S,9367999499,Early Steps,Unpaid,pass123
-13981,Sathana.K,9940638982,Early Steps,Paid,pass123
+Student ID,Student Name,Mobile,Branch,Fees ,Password,Fees
+43204,Iniya.C,,Early Steps,Unpaid,mani123,1200
+13981,Dhanyaa.S,9367999499,Early Steps,Unpaid,pass123,1200
+13981,Sathana.K,9940638982,Early Steps,Paid,pass123,1500
 ''';
 
     final res = CsvImportService.parseStudentsCsv(sampleCsv);
     expect(res.rows.length, 3);
     expect(res.rows[0].student.mobile, isEmpty);
+    expect(res.rows[0].student.monthlyFeeAmount, 1200.0);
     expect(res.rows[0].initialFeeStatus, FeeStatus.pending);
+    expect(res.rows[2].student.monthlyFeeAmount, 1500.0);
     expect(res.rows[2].initialFeeStatus, FeeStatus.paid);
     expect(res.warnings.length, 2); // blank mobile + duplicate ID 13981
   });
@@ -374,11 +376,11 @@ Student ID,Student Name,Mobile,Branch,Fees ,Password
     expect(find.textContaining('75619'), findsOneWidget);
   });
 
-  test('SheetSyncService pulls new students and fee statuses from Google Sheet',
+  test('SheetSyncService pulls new students, updates fees, and removes deleted students',
       () async {
     const sheetCsv = '''
-Student ID,Student Name,Mobile,Branch,Fees ,Password
-99901,New Student,9123456789,BHS,Paid,pass123
+Student ID,Student Name,Mobile,Branch,Fees ,Password,Fees
+99901,New Student,9123456789,BHS,Paid,pass123,1200
 ''';
     final mockClient = MockClient(
       (_) async => http.Response(sheetCsv, 200),
@@ -390,13 +392,13 @@ Student ID,Student Name,Mobile,Branch,Fees ,Password
     expect(result.isSuccess, isTrue);
     expect(result.syncedCount, 1);
 
-    final added = await repo.findStudentById('99901');
-    expect(added, isNotNull);
-    expect(added!.name, 'New Student');
-    expect(added.branch, 'BHS');
+    final activeStudents = await repo.getStudents();
+    expect(activeStudents.length, 1);
+    expect(activeStudents.first.studentId, '99901');
+    expect(activeStudents.first.monthlyFeeAmount, 1200.0);
 
     final fee = await repo.getOrCreateMonthlyFee(
-      student: added,
+      student: activeStudents.first,
       monthKey: '2026-08',
     );
     expect(fee.status, FeeStatus.paid);
@@ -487,5 +489,30 @@ Student ID,Student Name,Mobile,Branch,Fees ,Password
     expect(capturedBody['studentName'], 'Mithran.S.P');
     expect(capturedBody['status'], 'Present');
     expect(capturedBody['date'], '26-12-2026');
+  });
+
+  test('AuthService verifies student ID and password directly from Google Sheet',
+      () async {
+    const sheetCsv = '''
+Student ID,Student Name,Mobile,Branch,Fees ,Password,Fees
+77777,Brand New Student,9000011111,Early Steps,Unpaid,secret99,1200
+''';
+    final mockClient = MockClient(
+      (_) async => http.Response(sheetCsv, 200),
+    );
+    final sync = SheetSyncService(repository: repo, client: mockClient);
+    final sheetAuth = AuthService(repository: repo, sheetSyncService: sync);
+
+    final lookup = await sheetAuth.lookupStudents('77777');
+    expect(lookup.isSingleMatch, isTrue);
+    expect(lookup.matches.first.name, 'Brand New Student');
+    expect(
+      sheetAuth.loginStudent(lookup.matches.first, password: 'wrong'),
+      isFalse,
+    );
+    expect(
+      sheetAuth.loginStudent(lookup.matches.first, password: 'secret99'),
+      isTrue,
+    );
   });
 }

@@ -67,11 +67,15 @@ class _FeesTabState extends State<FeesTab> {
       forDate: _selectedMonth,
     );
     if (!mounted) return;
-    if (!res.isSuccess) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.error!)),
-      );
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.isSuccess
+              ? 'Synced ${res.syncedCount} fee records from Google Sheet.'
+              : res.error!,
+        ),
+      ),
+    );
     await _loadFees();
   }
 
@@ -180,7 +184,7 @@ class _FeesTabState extends State<FeesTab> {
                                   const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
-                              'ID: ${student.studentId} • ${student.branch}',
+                              'ID: ${student.studentId} • ${student.branch} • ₹${(fee?.amount ?? student.monthlyFeeAmount).toStringAsFixed(0)}',
                             ),
                             trailing: PopupMenuButton<FeeStatus>(
                             onSelected: (s) => _setStatus(student, s),

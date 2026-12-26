@@ -89,6 +89,65 @@ class _StudentsTabState extends State<StudentsTab> {
     if (mounted) await _loadStudents();
   }
 
+  Future<void> _resetStudentPassword(Student student) async {
+    final ctrl = TextEditingController();
+    final newPassword = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Reset Password — ${student.name}'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'New Password',
+            hintText: 'Enter new student password',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Update Password'),
+          ),
+        ],
+      ),
+    );
+
+    if (newPassword == null || newPassword.isEmpty || !mounted) return;
+    final repo = context.read<DataRepository>();
+    final sync = context.read<SheetSyncService>();
+    final monthKey = AttendanceRecord.formatMonthKey(DateTime.now());
+
+    final updated = student.copyWith(
+      passwordHash: Student.hashPassword(newPassword),
+    );
+    await repo.upsertStudent(updated);
+    final currentFee = await repo.getOrCreateMonthlyFee(
+      student: updated,
+      monthKey: monthKey,
+    );
+    final pushed = await sync.pushStudentToSheet(
+      student: updated,
+      feeStatus: currentFee.status,
+      plainPassword: newPassword,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          pushed
+              ? 'Password updated in App & Google Sheet.'
+              : 'Password updated in App (Sheet push failed).',
+        ),
+      ),
+    );
+    await _loadStudents();
+  }
+
   Future<void> _showAddStudentDialog() async {
     final idCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
@@ -323,7 +382,17 @@ class _StudentsTabState extends State<StudentsTab> {
                               'ID: ${s.studentId} • ${s.branch} • '
                               'Mobile: ${s.mobile.isEmpty ? 'N/A' : s.mobile}',
                             ),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Reset Password',
+                                  icon: const Icon(Icons.lock_reset),
+                                  onPressed: () => _resetStudentPassword(s),
+                                ),
+                                const Icon(Icons.chevron_right),
+                              ],
+                            ),
                             onTap: () => _openStudentProfile(s),
                           ),
                         );

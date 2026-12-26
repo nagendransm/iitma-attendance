@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../config/app_config.dart';
 import '../models/student.dart';
 import 'data_repository.dart';
+import 'sheet_sync_service.dart';
 
 /// Result of a student lookup by mobile number or student ID.
 class StudentLookupResult {
@@ -21,6 +22,7 @@ class StudentLookupResult {
 /// Manages Admin and Student authentication state.
 class AuthService extends ChangeNotifier {
   final DataRepository _repo;
+  final SheetSyncService? _sheetSync;
   final FirebaseAuth? _auth;
   final FirebaseFirestore? _db;
 
@@ -30,9 +32,11 @@ class AuthService extends ChangeNotifier {
 
   AuthService({
     required DataRepository repository,
+    SheetSyncService? sheetSyncService,
     FirebaseAuth? firebaseAuth,
     FirebaseFirestore? firestore,
   })  : _repo = repository,
+        _sheetSync = sheetSyncService,
         _auth = firebaseAuth,
         _db = firestore;
 
@@ -60,6 +64,20 @@ class AuthService extends ChangeNotifier {
     }
 
     await _ensureStudentFirebaseSession();
+
+    // Check live Google Sheet first so newly added students or updated
+    // passwords in the Sheet work immediately on login.
+    if (_sheetSync != null) {
+      final sheetMatches = await _sheetSync.findStudentsInSheet(trimmed);
+      if (sheetMatches != null) {
+        if (sheetMatches.isNotEmpty) {
+          return StudentLookupResult(matches: sheetMatches);
+        }
+        return const StudentLookupResult(
+          error: 'No active student found for that Mobile Number or Student ID.',
+        );
+      }
+    }
 
     final normalizedDigits = Student.normalizeMobile(trimmed);
     // Treat 10-digit numbers as mobile numbers first; otherwise check Student ID.
