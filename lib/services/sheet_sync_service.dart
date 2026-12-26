@@ -177,6 +177,7 @@ class SheetSyncService {
     final monthTab = DateFormat('MMMM_yyyy').format(record.markedAt);
     final timeStr = DateFormat('h:mm a').format(record.markedAt);
     final dateStr = DateFormat('dd-MM-yyyy').format(record.markedAt);
+    final dayStr = DateFormat('EEEE').format(record.markedAt);
 
     final res = await _client.post(
       Uri.parse(url),
@@ -189,6 +190,7 @@ class SheetSyncService {
         'status': record.statusLabel,
         'time': timeStr,
         'date': dateStr,
+        'day': dayStr,
       }),
     );
     return res.statusCode >= 200 && res.statusCode < 400;

@@ -87,14 +87,17 @@ function appendAttendanceRow(ss, payload) {
   var sheet = ss.getSheetByName(tabName);
   if (!sheet) {
     sheet = ss.insertSheet(tabName);
-    sheet.appendRow(['Student ID', 'Student Name', 'Attendance Status', 'Time', 'Date']);
+    sheet.appendRow(['Student ID', 'Student Name', 'Attendance Status', 'Time', 'Date', 'Day']);
+  } else if (sheet.getLastRow() >= 1 && !sheet.getRange(1, 6).getValue()) {
+    sheet.getRange(1, 6).setValue('Day');
   }
   sheet.appendRow([
     payload.studentId || '',
     payload.studentName || '',
     payload.status || 'Present',
     payload.time || '',
-    payload.date || ''
+    payload.date || '',
+    payload.day || ''
   ]);
 }
 

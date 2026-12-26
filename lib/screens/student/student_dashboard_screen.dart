@@ -306,30 +306,6 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final launched = await UpiService.launchUpiPayment(
-                      studentId: widget.student.studentId,
-                      monthKey: fee.monthKey,
-                      amount: fee.amount,
-                    );
-                    if (!launched && ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Could not open UPI app. Use QR or Copy UPI ID above.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.open_in_new),
-                  label: const Text('Open UPI App'),
-                ),
-              ),
             ],
           ),
         ),

@@ -489,6 +489,7 @@ Student ID,Student Name,Mobile,Branch,Fees ,Password,Fees
     expect(capturedBody['studentName'], 'Mithran.S.P');
     expect(capturedBody['status'], 'Present');
     expect(capturedBody['date'], '26-12-2026');
+    expect(capturedBody['day'], 'Saturday');
   });
 
   test('AuthService verifies student ID and password directly from Google Sheet',
