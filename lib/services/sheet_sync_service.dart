@@ -196,6 +196,19 @@ class SheetSyncService {
     return res.statusCode >= 200 && res.statusCode < 400;
   }
 
+  /// Clears attendance rows in all monthly Google Sheet tabs (preserving `Main`).
+  Future<bool> resetAttendanceInSheet() async {
+    final url = await getAppsScriptUrl();
+    if (url.isEmpty) return false;
+
+    final res = await _client.post(
+      Uri.parse(url),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'action': 'resetAttendance'}),
+    );
+    return res.statusCode >= 200 && res.statusCode < 400;
+  }
+
   /// Fetches the live fee status & amount for a single student from Google Sheet
   /// (read-only) so the Student Dashboard always reflects sheet updates.
   Future<FeePayment?> fetchStudentFeeFromSheet({

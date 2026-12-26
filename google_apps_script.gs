@@ -25,6 +25,11 @@ function doPost(e) {
       return jsonResponse({ ok: true });
     }
 
+    if (payload.action === 'resetAttendance') {
+      resetAttendanceTabs(ss);
+      return jsonResponse({ ok: true });
+    }
+
     return jsonResponse({ ok: false, error: 'Unknown action' });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.toString() });
@@ -99,6 +104,18 @@ function appendAttendanceRow(ss, payload) {
     payload.date || '',
     payload.day || ''
   ]);
+}
+
+function resetAttendanceTabs(ss) {
+  var sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i++) {
+    var s = sheets[i];
+    if (s.getName() === 'Main') continue;
+    var lastRow = s.getLastRow();
+    if (lastRow > 1) {
+      s.deleteRows(2, lastRow - 1);
+    }
+  }
 }
 
 function findCol(headers, candidates, fallback) {

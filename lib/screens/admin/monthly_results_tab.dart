@@ -119,10 +119,23 @@ class _MonthlyResultsTabState extends State<MonthlyResultsTab> {
 
     setState(() => _loading = true);
     final repo = context.read<DataRepository>();
+    final sync = context.read<SheetSyncService>();
     final deleted = await repo.clearAllAttendance();
+    var sheetReset = false;
+    try {
+      sheetReset = await sync.resetAttendanceInSheet();
+    } catch (_) {
+      sheetReset = false;
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Cleared $deleted attendance records.')),
+      SnackBar(
+        content: Text(
+          sheetReset
+              ? 'Cleared $deleted attendance records in App & Google Sheet.'
+              : 'Cleared $deleted attendance records in App (Sheet reset failed).',
+        ),
+      ),
     );
     await _loadReport();
   }

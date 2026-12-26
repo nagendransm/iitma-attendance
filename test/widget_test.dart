@@ -523,4 +523,22 @@ Student ID,Student Name,Mobile,Branch,Fees ,Password,Fees
       isTrue,
     );
   });
+
+  test('SheetSyncService sends resetAttendance action to Apps Script URL',
+      () async {
+    late Map<String, dynamic> capturedBody;
+    final mockClient = MockClient((req) async {
+      capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response('{"ok":true}', 200);
+    });
+    final sync = SheetSyncService(
+      repository: repo,
+      client: mockClient,
+      appsScriptUrl: 'https://script.google.com/macros/s/test/exec',
+    );
+
+    final ok = await sync.resetAttendanceInSheet();
+    expect(ok, isTrue);
+    expect(capturedBody['action'], 'resetAttendance');
+  });
 }
