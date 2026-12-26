@@ -14,6 +14,12 @@ class AppConfig {
     defaultValue: '[IITMA_UPI_ID]',
   );
 
+  /// UPI Phone number for GPay / PhonePe / Paytm.
+  static const String upiPhone = String.fromEnvironment(
+    'IITMA_UPI_PHONE',
+    defaultValue: '9941233343',
+  );
+
   static const String upiPayeeName = 'IITMA';
 
   /// Default monthly fee in INR when a student record does not specify one.

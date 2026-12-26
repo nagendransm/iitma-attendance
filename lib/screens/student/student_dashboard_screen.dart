@@ -172,27 +172,61 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Scan this QR code (or screenshot & pick from Gallery in GPay/PhonePe/Paytm), or copy the UPI ID below.',
+                'Use the phone number, UPI ID, or scan the QR code below in GPay, PhonePe, or Paytm.',
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
               const SizedBox(height: 14),
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFD5DCE8)),
-                  ),
-                  child: QrImageView(
-                    data: upiPayload,
-                    version: QrVersions.auto,
-                    size: 190,
-                    backgroundColor: Colors.white,
-                  ),
+              // 1. Phone Number
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF4F6FB),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFD5DCE8)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: const [
+                          Text(
+                            '1. GPay / PhonePe / Paytm Number',
+                            style:
+                                TextStyle(fontSize: 12, color: Colors.black54),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            AppConfig.upiPhone,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          const ClipboardData(text: AppConfig.upiPhone),
+                        );
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('Phone number copied to clipboard.'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: const Text('Copy'),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
+              // 2. UPI ID
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -207,7 +241,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'IITMA UPI ID',
+                            '2. IITMA UPI ID',
                             style:
                                 TextStyle(fontSize: 12, color: Colors.black54),
                           ),
@@ -246,6 +280,30 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       label: const Text('Copy'),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              // 3. QR Code
+              const Text(
+                '3. Scan UPI QR Code',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFD5DCE8)),
+                  ),
+                  child: QrImageView(
+                    data: upiPayload,
+                    version: QrVersions.auto,
+                    size: 190,
+                    backgroundColor: Colors.white,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
